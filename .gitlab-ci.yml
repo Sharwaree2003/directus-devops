@@ -11,9 +11,7 @@ variables:
   TF_VERSION: "latest"
   DEPLOY_USER: "ubuntu"
 
-# ---------------------------
 # Terraform Validate
-# ---------------------------
 terraform_validate:
   stage: validate
   image: hashicorp/terraform:latest
@@ -22,14 +20,8 @@ terraform_validate:
     - terraform init
     - terraform validate
     - terraform fmt -check
-  artifacts:
-    paths:
-      - $TF_ROOT
-    when: always
 
-# ---------------------------
 # Terraform Plan
-# ---------------------------
 terraform_plan:
   stage: plan
   image: hashicorp/terraform:latest
@@ -42,9 +34,7 @@ terraform_plan:
       - $TF_ROOT/tfplan
     expire_in: 1 hour
 
-# ---------------------------
 # Terraform Apply (Manual)
-# ---------------------------
 terraform_apply:
   stage: provision
   image: hashicorp/terraform:latest
@@ -62,9 +52,7 @@ terraform_apply:
       - ssh_key.pem
     expire_in: 1 hour
 
-# ---------------------------
 # Deploy Directus
-# ---------------------------
 deploy_directus:
   stage: deploy
   image: alpine:latest
@@ -94,9 +82,7 @@ deploy_directus:
       - server_ip.txt
     expire_in: 1 hour
 
-# ---------------------------
 # Health Check
-# ---------------------------
 health_check:
   stage: test
   image: curlimages/curl:latest
@@ -117,9 +103,7 @@ health_check:
       echo "Directus failed to start"
       exit 1
 
-# ---------------------------
-# Generate Report
-# ---------------------------
+# Generate Deployment Report
 generate_report:
   stage: test
   image: alpine:latest
@@ -130,14 +114,13 @@ generate_report:
     - echo "Deployment Report" > deployment_report.md
     - echo "Server IP: $SERVER_IP" >> deployment_report.md
     - echo "Directus URL: http://$SERVER_IP:8055" >> deployment_report.md
+    - echo "Pipeline Status: Success" >> deployment_report.md
   artifacts:
     paths:
       - deployment_report.md
     expire_in: 1 hour
 
-# ---------------------------
 # Terraform Destroy (Manual)
-# ---------------------------
 terraform_destroy:
   stage: cleanup
   image: hashicorp/terraform:latest
