@@ -7,7 +7,6 @@ stages:
   - cleanup
 
 variables:
-  TF_ROOT: "terraform"
   DEPLOY_USER: "ubuntu"
 
 # ---------------- Terraform Validate ----------------
