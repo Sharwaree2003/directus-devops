@@ -8,7 +8,6 @@ stages:
 
 variables:
   TF_ROOT: "terraform"
-  TF_VERSION: "latest"
   DEPLOY_USER: "ubuntu"
 
 # ---------------- Terraform Validate ----------------
@@ -16,7 +15,7 @@ terraform_validate:
   stage: validate
   image: hashicorp/terraform:latest
   script:
-    - cd $TF_ROOT
+    - cd terraform
     - terraform init
     - terraform validate
     - terraform fmt -check
@@ -26,12 +25,12 @@ terraform_plan:
   stage: plan
   image: hashicorp/terraform:latest
   script:
-    - cd $TF_ROOT
+    - cd terraform
     - terraform init
     - terraform plan -out=tfplan
   artifacts:
     paths:
-      - $TF_ROOT/tfplan
+      - terraform/tfplan
     expire_in: 1 hour
 
 # ---------------- Terraform Apply ----------------
@@ -40,7 +39,7 @@ terraform_apply:
   image: hashicorp/terraform:latest
   when: manual
   script:
-    - cd $TF_ROOT
+    - cd terraform
     - terraform init
     - terraform apply -auto-approve tfplan
     - terraform output -raw instance_ip > ../server_ip.txt
@@ -66,7 +65,7 @@ deploy_directus:
     - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "sudo apt update && sudo apt install -y docker.io docker-compose && sudo systemctl enable docker && sudo systemctl start docker"
     - scp -i ssh_key.pem -o StrictHostKeyChecking=no docker-compose.yml $DEPLOY_USER@$SERVER_IP:/home/$DEPLOY_USER/docker-compose.yml
     - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "cd /home/$DEPLOY_USER && docker compose up -d"
-    - echo "Deployment step completed"
+    - echo "Deployment completed"
   artifacts:
     paths:
       - server_ip.txt
@@ -116,7 +115,7 @@ terraform_destroy:
   image: hashicorp/terraform:latest
   when: manual
   script:
-    - cd $TF_ROOT
+    - cd terraform
     - terraform init
     - terraform destroy -auto-approve
 
