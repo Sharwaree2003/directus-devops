@@ -44,6 +44,7 @@ deploy_directus:
   before_script:
     - apk add --no-cache openssh-client
   script:
+    - ls -la  # THIS WILL PROVE THE FILES ARE THERE (Check this in your next log!)
     - chmod 400 private_key.pem
     - export SERVER_IP=$(cat server_ip.txt)
     - |
