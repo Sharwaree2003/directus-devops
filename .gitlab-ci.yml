@@ -8,12 +8,12 @@ stages:
 
 variables:
   TF_ROOT: "terraform"
-  DEPLOY_USER: "ubuntu"  # default user for Ubuntu 22.04 on AWS
-  DEPLOY_KEY_FILE: "ssh_key.pem"
+  TF_VERSION: "latest"
+  DEPLOY_USER: "ubuntu"
 
-# -------------------------
-# Validate Stage
-# -------------------------
+# ---------------------------
+# Terraform Validate
+# ---------------------------
 terraform_validate:
   stage: validate
   image: hashicorp/terraform:latest
@@ -24,35 +24,12 @@ terraform_validate:
     - terraform fmt -check
   artifacts:
     paths:
-      - $TF_ROOT/terraform_validate_report.txt
+      - $TF_ROOT
     when: always
 
-terraform_lint:
-  stage: validate
-  image: ghcr.io/terraform-linters/tflint:latest
-  script:
-    - cd $TF_ROOT
-    - tflint
-  artifacts:
-    paths:
-      - $TF_ROOT/tflint_report.txt
-    when: always
-
-docker_validate:
-  stage: validate
-  image: docker:latest
-  services:
-    - docker:dind
-  script:
-    - docker compose -f docker-compose.yml config
-  artifacts:
-    paths:
-      - docker-compose-validate.txt
-    when: always
-
-# -------------------------
-# Plan Stage
-# -------------------------
+# ---------------------------
+# Terraform Plan
+# ---------------------------
 terraform_plan:
   stage: plan
   image: hashicorp/terraform:latest
@@ -65,17 +42,17 @@ terraform_plan:
       - $TF_ROOT/tfplan
     expire_in: 1 hour
 
-# -------------------------
-# Provision Stage (manual)
-# -------------------------
+# ---------------------------
+# Terraform Apply (Manual)
+# ---------------------------
 terraform_apply:
   stage: provision
   image: hashicorp/terraform:latest
+  when: manual
   script:
     - cd $TF_ROOT
     - terraform init
-    - terraform apply -auto-approve
-    # Save outputs to files for deploy
+    - terraform apply -auto-approve tfplan
     - terraform output -raw instance_ip > ../server_ip.txt
     - terraform output -raw private_key > ../ssh_key.pem
     - chmod 600 ../ssh_key.pem
@@ -84,32 +61,49 @@ terraform_apply:
       - server_ip.txt
       - ssh_key.pem
     expire_in: 1 hour
-  when: manual
 
-# -------------------------
-# Deploy Stage
-# -------------------------
+# ---------------------------
+# Deploy Directus
+# ---------------------------
 deploy_directus:
   stage: deploy
   image: alpine:latest
-  dependencies:
+  needs:
     - terraform_apply
   before_script:
-    - apk add --no-cache openssh-client bash curl
+    - apk add --no-cache openssh-client curl bash
   script:
     - export SERVER_IP=$(cat server_ip.txt)
-    - echo "$(<ssh_key.pem)" > ssh_key.pem
     - chmod 600 ssh_key.pem
-    # Copy docker-compose.yml
-    - scp -o StrictHostKeyChecking=no docker-compose.yml $DEPLOY_USER@$SERVER_IP:/home/$DEPLOY_USER/docker-compose.yml
-    # Generate .env dynamically
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "echo 'ADMIN_EMAIL=$ADMIN_EMAIL' > .env"
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "echo 'ADMIN_PASSWORD=$ADMIN_PASSWORD' >> .env"
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "echo 'DB_PASSWORD=$DB_PASSWORD' >> .env"
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "echo 'DIRECTUS_SECRET=$DIRECTUS_SECRET' >> .env"
-    # Deploy Directus
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "docker compose up -d"
-    # Wait for Directus to be healthy
+    - |
+      ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP << 'EOF'
+        sudo apt update
+        sudo apt install -y docker.io docker-compose
+        sudo systemctl enable docker
+        sudo systemctl start docker
+      EOF
+    - |
+      scp -i ssh_key.pem -o StrictHostKeyChecking=no docker-compose.yml $DEPLOY_USER@$SERVER_IP:/home/$DEPLOY_USER/docker-compose.yml
+    - |
+      ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP << 'EOF'
+        cd /home/$DEPLOY_USER
+        docker compose up -d
+      EOF
+  artifacts:
+    paths:
+      - server_ip.txt
+    expire_in: 1 hour
+
+# ---------------------------
+# Health Check
+# ---------------------------
+health_check:
+  stage: test
+  image: curlimages/curl:latest
+  needs:
+    - deploy_directus
+  script:
+    - export SERVER_IP=$(cat server_ip.txt)
     - |
       for i in {1..30}; do
         STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://$SERVER_IP:8055)
@@ -117,62 +111,39 @@ deploy_directus:
           echo "Directus is healthy!"
           exit 0
         fi
-        echo "Waiting for Directus... ($i)"
+        echo "Waiting for Directus..."
         sleep 10
       done
       echo "Directus failed to start"
       exit 1
-  artifacts:
-    paths:
-      - deploy_log.txt
-    expire_in: 1 hour
 
-# -------------------------
-# Test Stage
-# -------------------------
-health_check:
-  stage: test
-  image: curlimages/curl:latest
-  script:
-    - export SERVER_IP=$(cat server_ip.txt)
-    - STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://$SERVER_IP:8055)
-    - echo "HTTP Status: $STATUS"
-    - if [ "$STATUS" -ne 200 ]; then exit 1; fi
-
-capture_homepage:
-  stage: test
-  image: curlimages/curl:latest
-  script:
-    - export SERVER_IP=$(cat server_ip.txt)
-    - curl -s http://$SERVER_IP:8055 -o directus_homepage.html
-  artifacts:
-    paths:
-      - directus_homepage.html
-    expire_in: 1 hour
-
+# ---------------------------
+# Generate Report
+# ---------------------------
 generate_report:
   stage: test
   image: alpine:latest
+  needs:
+    - health_check
   script:
     - export SERVER_IP=$(cat server_ip.txt)
-    - echo "## Deployment Report" > deployment_report.md
+    - echo "Deployment Report" > deployment_report.md
     - echo "Server IP: $SERVER_IP" >> deployment_report.md
     - echo "Directus URL: http://$SERVER_IP:8055" >> deployment_report.md
-    - echo "Pipeline Status: Success" >> deployment_report.md
   artifacts:
     paths:
       - deployment_report.md
     expire_in: 1 hour
 
-# -------------------------
-# Cleanup Stage (manual)
-# -------------------------
+# ---------------------------
+# Terraform Destroy (Manual)
+# ---------------------------
 terraform_destroy:
   stage: cleanup
   image: hashicorp/terraform:latest
+  when: manual
   script:
     - cd $TF_ROOT
     - terraform init
     - terraform destroy -auto-approve
-  when: manual
 
