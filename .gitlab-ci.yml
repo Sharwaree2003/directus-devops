@@ -30,11 +30,12 @@ terraform_apply:
 # We save these to the ROOT folder (../) so the next job finds them easily    
     - terraform output -raw public_ip > ../server_ip.txt
     - terraform output -raw private_key > ../private_key.pem
+# Use ../ to put the files in the main project folder    
+    - ls -al
   artifacts:
     paths:
       - server_ip.txt
       - private_key.pem
-    expire_in: 1 hour
   when: manual
 
 deploy_directus:
@@ -46,7 +47,7 @@ deploy_directus:
     - apk add --no-cache openssh-client
   script:
     - ls -la  # THIS WILL PROVE THE FILES ARE THERE (Check this in your next log!)
-    - chmod 400 private_key.pem
+    - chmod 400 /root/.ssh/private_key.pem
     - export SERVER_IP=$(cat server_ip.txt)
     - ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "mkdir -p ~/directus"
     - scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:~/directus/
