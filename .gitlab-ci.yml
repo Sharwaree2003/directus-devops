@@ -1,14 +1,98 @@
+# GitLab CI/CD pipeline for Terraform and project build/test
+
 stages:
+  - validate
+  - plan
   - build
   - test
+  - deploy
+  - cleanup
 
+# VARIABLES
+variables:
+  TF_ROOT: "terraform"  # root folder of Terraform files, adjust if different
+
+# --------------------------
+# VALIDATE
+# --------------------------
+terraform_validate:
+  stage: validate
+  image: hashicorp/terraform:latest
+  before_script:
+    - cd $TF_ROOT
+  script:
+    - terraform init
+    - terraform validate
+    - terraform fmt -check
+  only:
+    - main
+
+# --------------------------
+# PLAN
+# --------------------------
+terraform_plan:
+  stage: plan
+  image: hashicorp/terraform:latest
+  before_script:
+    - cd $TF_ROOT
+  script:
+    - terraform init
+    - terraform plan -out=tfplan
+  artifacts:
+    paths:
+      - $TF_ROOT/tfplan
+  only:
+    - main
+
+# --------------------------
+# BUILD
+# --------------------------
 build_job:
   stage: build
   script:
     - echo "Building project..."
+    # Add your actual build commands here
+  only:
+    - main
 
+# --------------------------
+# TEST
+# --------------------------
 test_job:
   stage: test
   script:
     - echo "Running tests..."
+    # Add your actual test commands here
+  only:
+    - main
+
+# --------------------------
+# DEPLOY (Terraform Apply)
+# --------------------------
+terraform_apply:
+  stage: deploy
+  image: hashicorp/terraform:latest
+  before_script:
+    - cd $TF_ROOT
+  script:
+    - terraform init
+    - terraform apply -auto-approve
+  when: manual   # manual trigger to prevent accidental deploy
+  only:
+    - main
+
+# --------------------------
+# CLEANUP (Terraform Destroy)
+# --------------------------
+terraform_destroy:
+  stage: cleanup
+  image: hashicorp/terraform:latest
+  before_script:
+    - cd $TF_ROOT
+  script:
+    - terraform init
+    - terraform destroy -auto-approve
+  when: manual
+  only:
+    - main
 
