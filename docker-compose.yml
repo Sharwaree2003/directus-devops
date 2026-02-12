@@ -1,37 +1,36 @@
 version: "3.8"
 
 services:
-  database:
+  db:
     image: postgres:15
     container_name: directus_db
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: directus
-      POSTGRES_USER: directus
       POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: directus
+      POSTGRES_DB: directus
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    restart: always
+      - db_data:/var/lib/postgresql/data
 
   directus:
     image: directus/directus:latest
     container_name: directus_app
+    restart: unless-stopped
     ports:
       - "8055:8055"
-    depends_on:
-      - database
     environment:
-      KEY: ${DIRECTUS_SECRET}
-      SECRET: ${DIRECTUS_SECRET}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       DB_CLIENT: pg
-      DB_HOST: database
+      DB_HOST: db
       DB_PORT: 5432
       DB_DATABASE: directus
       DB_USER: directus
       DB_PASSWORD: ${DB_PASSWORD}
-    restart: always
+      SECRET: ${DIRECTUS_SECRET}
+    depends_on:
+      - db
 
 volumes:
-  postgres_data:
+  db_data:
 
