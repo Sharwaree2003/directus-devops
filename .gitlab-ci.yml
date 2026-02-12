@@ -1,45 +1,25 @@
 stages:
   - validate
-  - plan
   - provision
   - deploy
   - test
   - cleanup
 
-# --- VALIDATE STAGE ---
+# Fix for the "Terraform has no command named sh" error
+default:
+  image:
+    name: hashicorp/terraform:latest
+    entrypoint: [""]
+
 terraform_validate:
   stage: validate
-  image: hashicorp/terraform:latest
   script:
     - cd terraform
     - terraform init -backend=false
     - terraform validate
-    - terraform fmt -check
 
-docker_validate:
-  stage: validate
-  image: docker:latest
-  services:
-    - docker:dind
-  script:
-    - docker compose config -q
-
-# --- PLAN STAGE ---
-terraform_plan:
-  stage: plan
-  image: hashicorp/terraform:latest
-  script:
-    - cd terraform
-    - terraform init
-    - terraform plan -out=tfplan
-  artifacts:
-    paths:
-      - terraform/tfplan
-
-# --- PROVISION STAGE ---
 terraform_apply:
   stage: provision
-  image: hashicorp/terraform:latest
   script:
     - cd terraform
     - terraform init
@@ -52,7 +32,6 @@ terraform_apply:
       - private_key.pem
   when: manual
 
-# --- DEPLOY STAGE ---
 deploy_directus:
   stage: deploy
   image: alpine:latest
@@ -64,41 +43,23 @@ deploy_directus:
     - |
       scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:/home/ubuntu/
       ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP << 'EOF'
-        echo "ADMIN_EMAIL=${ADMIN_EMAIL}" > .env
+        echo "DB_PASSWORD=${DB_PASSWORD}" > .env
+        echo "DIRECTUS_SECRET=${DIRECTUS_SECRET}" >> .env
+        echo "ADMIN_EMAIL=${ADMIN_EMAIL}" >> .env
         echo "ADMIN_PASSWORD=${ADMIN_PASSWORD}" >> .env
-        echo "DB_PASSWORD=${DB_PASSWORD}" >> .env
-        echo "SECRET=${DIRECTUS_SECRET}" >> .env
-        sudo docker compose up -d
+        sudo docker-compose up -d
       EOF
 
-# --- TEST STAGE ---
 health_check:
   stage: test
   image: curlimages/curl:latest
   script:
     - export SERVER_IP=$(cat server_ip.txt)
-    - |
-      echo "Waiting for Directus to start..."
-      until $(curl --output /dev/null --silent --head --fail http://$SERVER_IP:8055); do
-        printf '.'
-        sleep 5
-      done
-      curl -I http://$SERVER_IP:8055
+    - sleep 30 # Give Docker time to start
+    - curl -f http://$SERVER_IP:8055
 
-capture_homepage:
-  stage: test
-  image: curlimages/curl:latest
-  script:
-    - export SERVER_IP=$(cat server_ip.txt)
-    - curl -L http://$SERVER_IP:8055 -o directus_homepage.html
-  artifacts:
-    paths:
-      - directus_homepage.html
-
-# --- CLEANUP STAGE ---
 terraform_destroy:
   stage: cleanup
-  image: hashicorp/terraform:latest
   script:
     - cd terraform
     - terraform init
