@@ -1,0 +1,72 @@
+stages:
+  - validate
+  - plan
+  - provision
+  - cleanup
+
+variables:
+  TF_ROOT: "terraform"
+
+before_script:
+  - cd $TF_ROOT
+
+# -------------------------
+# VALIDATE
+# -------------------------
+terraform_validate:
+  stage: validate
+  image: hashicorp/terraform:latest
+  script:
+    - terraform init
+    - terraform validate
+    - terraform fmt -check
+  only:
+    - main
+
+# -------------------------
+# PLAN
+# -------------------------
+terraform_plan:
+  stage: plan
+  image: hashicorp/terraform:latest
+  script:
+    - terraform init
+    - terraform plan -out=tfplan
+  artifacts:
+    paths:
+      - terraform/tfplan
+  only:
+    - main
+
+# -------------------------
+# APPLY (Manual)
+# -------------------------
+terraform_apply:
+  stage: provision
+  image: hashicorp/terraform:latest
+  script:
+    - terraform init
+    - terraform apply -auto-approve
+    - terraform output -raw public_ip > server_ip.txt
+    - terraform output -raw private_key > ssh_key.pem
+  artifacts:
+    paths:
+      - terraform/server_ip.txt
+      - terraform/ssh_key.pem
+  when: manual
+  only:
+    - main
+
+# -------------------------
+# DESTROY (Manual)
+# -------------------------
+terraform_destroy:
+  stage: cleanup
+  image: hashicorp/terraform:latest
+  script:
+    - terraform init
+    - terraform destroy -auto-approve
+  when: manual
+  only:
+    - main
+
