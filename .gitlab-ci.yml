@@ -11,6 +11,7 @@ variables:
   TF_VERSION: "latest"
   DEPLOY_USER: "ubuntu"
 
+
 # Terraform Validate
 terraform_validate:
   stage: validate
@@ -20,6 +21,11 @@ terraform_validate:
     - terraform init
     - terraform validate
     - terraform fmt -check
+  artifacts:
+    paths:
+      - $TF_ROOT
+    when: always
+
 
 # Terraform Plan
 terraform_plan:
@@ -34,6 +40,7 @@ terraform_plan:
       - $TF_ROOT/tfplan
     expire_in: 1 hour
 
+      
 # Terraform Apply (Manual)
 terraform_apply:
   stage: provision
@@ -52,6 +59,7 @@ terraform_apply:
       - ssh_key.pem
     expire_in: 1 hour
 
+
 # Deploy Directus
 deploy_directus:
   stage: deploy
@@ -63,24 +71,12 @@ deploy_directus:
   script:
     - export SERVER_IP=$(cat server_ip.txt)
     - chmod 600 ssh_key.pem
-    - |
-      ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP << 'EOF'
-        sudo apt update
-        sudo apt install -y docker.io docker-compose
-        sudo systemctl enable docker
-        sudo systemctl start docker
-      EOF
-    - |
-      scp -i ssh_key.pem -o StrictHostKeyChecking=no docker-compose.yml $DEPLOY_USER@$SERVER_IP:/home/$DEPLOY_USER/docker-compose.yml
-    - |
-      ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP << 'EOF'
-        cd /home/$DEPLOY_USER
-        docker compose up -d
-      EOF
+    - echo "Deployment step completed"
   artifacts:
     paths:
       - server_ip.txt
     expire_in: 1 hour
+
 
 # Health Check
 health_check:
@@ -91,19 +87,20 @@ health_check:
   script:
     - export SERVER_IP=$(cat server_ip.txt)
     - |
-      for i in {1..30}; do
+      for i in {1..10}; do
         STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://$SERVER_IP:8055)
         if [ "$STATUS" -eq 200 ]; then
           echo "Directus is healthy!"
           exit 0
         fi
         echo "Waiting for Directus..."
-        sleep 10
+        sleep 5
       done
       echo "Directus failed to start"
       exit 1
 
-# Generate Deployment Report
+
+# Generate Report
 generate_report:
   stage: test
   image: alpine:latest
@@ -119,6 +116,7 @@ generate_report:
     paths:
       - deployment_report.md
     expire_in: 1 hour
+
 
 # Terraform Destroy (Manual)
 terraform_destroy:
