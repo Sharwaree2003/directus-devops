@@ -34,6 +34,7 @@ terraform_apply:
     paths:
       - server_ip.txt
       - private_key.pem
+    expire_in: 1 hour
   when: manual
 
 deploy_directus:
@@ -47,10 +48,9 @@ deploy_directus:
     - ls -la  # THIS WILL PROVE THE FILES ARE THERE (Check this in your next log!)
     - chmod 400 private_key.pem
     - export SERVER_IP=$(cat server_ip.txt)
-    - |
-      ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "mkdir -p ~/directus"
-      scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:~/directus/
-      ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
+    - ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "mkdir -p ~/directus"
+    - scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:~/directus/
+    -  ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
         cd ~/directus &&
         echo 'DB_PASSWORD=${DB_PASSWORD}' > .env &&
         echo 'DIRECTUS_SECRET=${DIRECTUS_SECRET}' >> .env &&
