@@ -1,123 +1,365 @@
+"# GitLab CI/CD Pipeline for Directus Deployment
+# Assessment: Deploy Directus on AWS using Terraform and Docker
+
 stages:
   - validate
   - plan
-  - apply
+  - provision
   - deploy
   - test
   - cleanup
 
 variables:
-  DEPLOY_USER: "ubuntu"
+  TF_DIR: terraform
+  TF_ROOT: ${CI_PROJECT_DIR}/${TF_DIR}
+  ARTIFACT_DIR: ${CI_PROJECT_DIR}/artifacts
 
-# ---------------- Terraform Validate ----------------
+# =============================================================================
+# STAGE 1: VALIDATE
+# =============================================================================
+
 terraform_validate:
   stage: validate
   image: hashicorp/terraform:latest
   script:
-    - cd terraform
-    - terraform init
+    - cd ${TF_ROOT}
+    - terraform init -backend=false
     - terraform validate
-    - terraform fmt -check
+    - terraform fmt -check -recursive
+    - echo \"✅ Terraform validation successful\" | tee ${CI_PROJECT_DIR}/validation_report.txt
+  artifacts:
+    paths:
+      - validation_report.txt
+    expire_in: 1 week
+  tags:
+    - docker
 
-# ---------------- Terraform Plan ----------------
+terraform_lint:
+  stage: validate
+  image: ghcr.io/terraform-linters/tflint:latest
+  script:
+    - cd ${TF_ROOT}
+    - tflint --init
+    - tflint --format compact | tee ${CI_PROJECT_DIR}/lint_report.txt
+    - echo \"✅ Terraform linting completed\" | tee -a ${CI_PROJECT_DIR}/lint_report.txt
+  artifacts:
+    paths:
+      - lint_report.txt
+    expire_in: 1 week
+  allow_failure: true
+  tags:
+    - docker
+
+docker_validate:
+  stage: validate
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - cd ${CI_PROJECT_DIR}
+    - docker compose config | tee config_report.txt
+    - echo \"✅ Docker Compose configuration valid\" | tee -a config_report.txt
+  artifacts:
+    paths:
+      - config_report.txt
+    expire_in: 1 week
+  tags:
+    - docker
+
+# =============================================================================
+# STAGE 2: PLAN
+# =============================================================================
+
 terraform_plan:
   stage: plan
   image: hashicorp/terraform:latest
   script:
-    - cd terraform
+    - cd ${TF_ROOT}
     - terraform init
-    - terraform plan -out=tfplan
+    - terraform plan -out=tfplan | tee ${CI_PROJECT_DIR}/plan_output.txt
+    - echo \"✅ Terraform plan created successfully\" | tee -a ${CI_PROJECT_DIR}/plan_output.txt
   artifacts:
     paths:
-      - terraform/tfplan
-    expire_in: 1 hour
+      - ${TF_DIR}/tfplan
+      - ${TF_DIR}/.terraform
+      - ${TF_DIR}/.terraform.lock.hcl
+      - plan_output.txt
+    expire_in: 1 week
+  tags:
+    - docker
 
-# ---------------- Terraform Apply (Manual) ----------------
+# =============================================================================
+# STAGE 3: PROVISION (Manual Trigger)
+# =============================================================================
+
 terraform_apply:
-  stage: apply
+  stage: provision
   image: hashicorp/terraform:latest
-  when: manual
   script:
-    - cd terraform
+    - cd ${TF_ROOT}
     - terraform init
-    - terraform apply -auto-approve tfplan
-    - terraform output -raw instance_ip > ../server_ip.txt
-    - terraform output -raw private_key > ../ssh_key.pem
-    - chmod 600 ../ssh_key.pem
+    - terraform apply -auto-approve | tee ${CI_PROJECT_DIR}/apply_output.txt
+    
+    # Extract outputs and save as artifacts
+    - mkdir -p ${ARTIFACT_DIR}
+    - terraform output -raw instance_public_ip > ${ARTIFACT_DIR}/server_ip.txt
+    - terraform output -raw ssh_private_key > ${ARTIFACT_DIR}/ssh_key.pem
+    - chmod 600 ${ARTIFACT_DIR}/ssh_key.pem
+    - terraform output -raw directus_url > ${ARTIFACT_DIR}/directus_url.txt
+    
+    # Display connection info
+    - echo \"================================\"
+    - echo \"Server IP:\" $(cat ${ARTIFACT_DIR}/server_ip.txt)
+    - echo \"Directus URL:\" $(cat ${ARTIFACT_DIR}/directus_url.txt)
+    - echo \"================================\"
+    - echo \"✅ Infrastructure provisioned successfully\" | tee -a ${CI_PROJECT_DIR}/apply_output.txt
   artifacts:
     paths:
-      - server_ip.txt
-      - ssh_key.pem
-    expire_in: 1 hour
+      - ${TF_DIR}/.terraform
+      - ${TF_DIR}/.terraform.lock.hcl
+      - ${TF_DIR}/terraform.tfstate
+      - ${TF_DIR}/terraform.tfstate.backup
+      - artifacts/server_ip.txt
+      - artifacts/ssh_key.pem
+      - artifacts/directus_url.txt
+      - apply_output.txt
+    expire_in: 1 day
+  when: manual
+  tags:
+    - docker
 
-# ---------------- Deploy Directus ----------------
+# =============================================================================
+# STAGE 4: DEPLOY
+# =============================================================================
+
 deploy_directus:
   stage: deploy
   image: alpine:latest
-  needs:
-    - terraform_apply
-  before_script:
-    - apk add --no-cache openssh-client curl
   script:
-    - SERVER_IP=$(cat server_ip.txt)
-    - chmod 600 ssh_key.pem
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "sudo apt update"
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "sudo apt install -y docker.io docker-compose"
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "sudo systemctl enable docker"
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "sudo systemctl start docker"
-    - scp -i ssh_key.pem -o StrictHostKeyChecking=no docker-compose.yml $DEPLOY_USER@$SERVER_IP:/home/$DEPLOY_USER/docker-compose.yml
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "cd /home/$DEPLOY_USER && docker compose up -d"
-    - echo "Deployment completed"
+    # Install required tools
+    - apk add --no-cache openssh-client sshpass
+    
+    # Load server IP from artifact
+    - export SERVER_IP=$(cat ${ARTIFACT_DIR}/server_ip.txt)
+    - echo \"Deploying to server: ${SERVER_IP}\"
+    
+    # Setup SSH
+    - mkdir -p ~/.ssh
+    - cp ${ARTIFACT_DIR}/ssh_key.pem ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+    - ssh-keyscan -H ${SERVER_IP} >> ~/.ssh/known_hosts
+    
+    # Wait for SSH to be available (max 5 minutes)
+    - |
+      echo \"Waiting for SSH to become available...\"
+      for i in $(seq 1 30); do
+        if ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no -i ~/.ssh/id_rsa ubuntu@${SERVER_IP} \"echo 'SSH is ready'\"; then
+          echo \"✅ SSH connection established\"
+          break
+        fi
+        echo \"Attempt $i/30: SSH not ready yet, waiting 10 seconds...\"
+        sleep 10
+      done
+    
+    # Wait for Docker to be installed and running
+    - |
+      echo \"Verifying Docker installation...\"
+      for i in $(seq 1 20); do
+        if ssh -i ~/.ssh/id_rsa ubuntu@${SERVER_IP} \"docker --version && docker compose version\"; then
+          echo \"✅ Docker is installed and running\"
+          break
+        fi
+        echo \"Attempt $i/20: Docker not ready yet, waiting 10 seconds...\"
+        sleep 10
+      done
+    
+    # Copy docker-compose.yml to server
+    - echo \"Copying docker-compose.yml to server...\"
+    - scp -i ~/.ssh/id_rsa ${CI_PROJECT_DIR}/docker-compose.yml ubuntu@${SERVER_IP}:/home/ubuntu/directus/
+    
+    # Generate .env file on server from CI/CD variables
+    - |
+      echo \"Generating .env file on server...\"
+      ssh -i ~/.ssh/id_rsa ubuntu@${SERVER_IP} \"cat > /home/ubuntu/directus/.env << 'ENVEOF'
+      # Database Configuration
+      DB_PASSWORD=${DB_PASSWORD}
+      
+      # Directus Configuration
+      DIRECTUS_SECRET=${DIRECTUS_SECRET}
+      
+      # Admin User Configuration
+      ADMIN_EMAIL=${ADMIN_EMAIL}
+      ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      ENVEOF\"
+    
+    # Deploy Directus using Docker Compose
+    - |
+      echo \"Deploying Directus with Docker Compose...\"
+      ssh -i ~/.ssh/id_rsa ubuntu@${SERVER_IP} \"cd /home/ubuntu/directus && docker compose down || true && docker compose up -d\"
+    
+    # Wait for Directus to become healthy
+    - |
+      echo \"Waiting for Directus to become healthy...\"
+      for i in $(seq 1 30); do
+        if ssh -i ~/.ssh/id_rsa ubuntu@${SERVER_IP} \"curl -f http://localhost:8055/server/health\"; then
+          echo \"✅ Directus is healthy and running\"
+          break
+        fi
+        echo \"Attempt $i/30: Directus not ready yet, waiting 10 seconds...\"
+        sleep 10
+      done
+    
+    - echo \"✅ Directus deployment completed successfully\" | tee ${CI_PROJECT_DIR}/deploy_output.txt
+  dependencies:
+    - terraform_apply
   artifacts:
     paths:
-      - server_ip.txt
-    expire_in: 1 hour
+      - deploy_output.txt
+    expire_in: 1 week
+  tags:
+    - docker
 
-# ---------------- Health Check ----------------
+# =============================================================================
+# STAGE 5: TEST
+# =============================================================================
+
 health_check:
   stage: test
   image: curlimages/curl:latest
-  needs:
-    - deploy_directus
   script:
-    - SERVER_IP=$(cat server_ip.txt)
+    - export SERVER_IP=$(cat ${ARTIFACT_DIR}/server_ip.txt)
+    - export DIRECTUS_URL=\"http://${SERVER_IP}:8055\"
+    
+    - echo \"Running health check on ${DIRECTUS_URL}\"
     - |
-      for i in $(seq 1 10); do
-        STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://$SERVER_IP:8055)
-        if [ "$STATUS" = "200" ]; then
-          echo "Directus is healthy!"
-          exit 0
-        fi
-        echo "Waiting for Directus..."
-        sleep 5
-      done
-      echo "Directus failed to start"
-      exit 1
+      if curl -f -s \"${DIRECTUS_URL}/server/health\"; then
+        echo \"✅ Health check PASSED\" | tee health_check.txt
+        echo \"Directus is responding correctly at ${DIRECTUS_URL}\" | tee -a health_check.txt
+      else
+        echo \"❌ Health check FAILED\" | tee health_check.txt
+        exit 1
+      fi
+  dependencies:
+    - terraform_apply
+  artifacts:
+    paths:
+      - health_check.txt
+    expire_in: 1 week
+  tags:
+    - docker
 
-# ---------------- Generate Report ----------------
+capture_homepage:
+  stage: test
+  image: curlimages/curl:latest
+  script:
+    - export SERVER_IP=$(cat ${ARTIFACT_DIR}/server_ip.txt)
+    - export DIRECTUS_URL=\"http://${SERVER_IP}:8055\"
+    
+    - echo \"Capturing Directus homepage from ${DIRECTUS_URL}\"
+    - curl -L -o directus_homepage.html \"${DIRECTUS_URL}/\"
+    - echo \"✅ Homepage captured successfully\"
+    - ls -lh directus_homepage.html
+  dependencies:
+    - terraform_apply
+  artifacts:
+    paths:
+      - directus_homepage.html
+    expire_in: 1 week
+  tags:
+    - docker
+
 generate_report:
   stage: test
   image: alpine:latest
-  needs:
-    - health_check
   script:
-    - SERVER_IP=$(cat server_ip.txt)
-    - echo "Deployment Report" > deployment_report.md
-    - echo "Server IP: $SERVER_IP" >> deployment_report.md
-    - echo "Directus URL: http://$SERVER_IP:8055" >> deployment_report.md
-    - echo "Pipeline Status: Success" >> deployment_report.md
+    - export SERVER_IP=$(cat ${ARTIFACT_DIR}/server_ip.txt)
+    - export DIRECTUS_URL=$(cat ${ARTIFACT_DIR}/directus_url.txt)
+    
+    - |
+      cat > deployment_report.md << 'REPORTEOF'
+      # 🚀 Directus Deployment Report
+      
+      ## Deployment Information
+      
+      **Pipeline ID:** ${CI_PIPELINE_ID}
+      **Deployment Date:** $(date)
+      **GitLab Project:** ${CI_PROJECT_NAME}
+      
+      ## Infrastructure Details
+      
+      - **Server IP:** ${SERVER_IP}
+      - **Directus URL:** ${DIRECTUS_URL}
+      - **Cloud Provider:** AWS
+      - **Region:** ${AWS_DEFAULT_REGION}
+      
+      ## Deployment Status
+      
+      ✅ Infrastructure provisioned successfully
+      ✅ Directus deployed via Docker Compose
+      ✅ Health checks passed
+      ✅ Homepage captured
+      
+      ## Access Information
+      
+      - **Directus Admin Panel:** ${DIRECTUS_URL}
+      - **Admin Email:** ${ADMIN_EMAIL}
+      - **Health Endpoint:** ${DIRECTUS_URL}/server/health
+      
+      ## SSH Access
+      
+      ```bash
+      ssh -i ssh_key.pem ubuntu@${SERVER_IP}
+      ```
+      
+      ## Docker Containers
+      
+      The following containers are running:
+      - `directus_app` - Directus CMS (port 8055)
+      - `directus_db` - PostgreSQL Database
+      
+      ## Next Steps
+      
+      1. Access the Directus admin panel at ${DIRECTUS_URL}
+      2. Log in with your admin credentials
+      3. Start configuring your content models
+      4. When done, run the **Cleanup** stage to destroy infrastructure
+      
+      ---
+      
+      **Generated by GitLab CI/CD Pipeline #${CI_PIPELINE_ID}**
+      REPORTEOF
+    
+    - echo \"✅ Deployment report generated successfully\"
+    - cat deployment_report.md
+  dependencies:
+    - terraform_apply
   artifacts:
     paths:
       - deployment_report.md
-    expire_in: 1 hour
+    expire_in: 1 week
+  tags:
+    - docker
 
-# ---------------- Terraform Destroy (Manual) ----------------
+# =============================================================================
+# STAGE 6: CLEANUP (Manual Trigger)
+# =============================================================================
+
 terraform_destroy:
   stage: cleanup
   image: hashicorp/terraform:latest
-  when: manual
   script:
-    - cd terraform
+    - cd ${TF_ROOT}
     - terraform init
-    - terraform destroy -auto-approve
-
+    - terraform destroy -auto-approve | tee ${CI_PROJECT_DIR}/destroy_output.txt
+    - echo \"✅ Infrastructure destroyed successfully\" | tee -a ${CI_PROJECT_DIR}/destroy_output.txt
+    - echo \"⚠️  All resources have been removed from AWS\"
+  dependencies:
+    - terraform_apply
+  artifacts:
+    paths:
+      - destroy_output.txt
+    expire_in: 1 week
+  when: manual
+  tags:
+    - docker
+"

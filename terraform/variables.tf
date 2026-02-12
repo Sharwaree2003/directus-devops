@@ -1,33 +1,24 @@
 variable "aws_region" {
-  description = "AWS Region"
+  description = "AWS region to deploy resources"
+  type        = string
   default     = "us-east-1"
 }
 
 variable "instance_type" {
   description = "EC2 instance type"
+  type        = string
   default     = "t2.micro"
 }
 
-variable "admin_email" {
-  description = "Directus admin email"
+variable "project_name" {
+  description = "Project name for resource naming"
   type        = string
+  default     = "directus-project"
 }
 
-variable "admin_password" {
-  description = "Directus admin password"
+variable "allowed_ssh_cidr" {
+  description = "CIDR block allowed to SSH (use 0.0.0.0/0 for assessment)"
   type        = string
-  sensitive   = true
-}
-
-variable "db_password" {
-  description = "PostgreSQL password"
-  type        = string
-  sensitive   = true
-}
-
-variable "directus_secret" {
-  description = "Directus secret"
-  type        = string
-  sensitive   = true
+  default     = "0.0.0.0/0"
 }
 

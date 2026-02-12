@@ -1,10 +1,42 @@
-# Terraform
+# Terraform files
 terraform/.terraform/
-terraform/*.tfstate*
+terraform/*.tfstate
+terraform/*.tfstate.*
 terraform/*.tfvars
+terraform/.terraform.lock.hcl
+terraform/terraform.tfplan
+terraform/tfplan
 
-# Docker / Env
+# Sensitive files
 .env
 *.pem
 *.key
+ssh_key.pem
+server_ip.txt
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Artifacts
+directus_homepage.html
+deployment_report.md
+validation_report.txt
+lint_report.txt
+config_report.txt
+plan_output.txt
+apply_output.txt
+deploy_output.txt
+health_check.txt
+destroy_output.txt
 
