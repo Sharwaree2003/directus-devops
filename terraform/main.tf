@@ -39,7 +39,7 @@ resource "aws_security_group" "directus_sg" {
 
 # Create the VM
 resource "aws_instance" "directus_server" {
-  ami           = "ami-0c7217cdde317cfec" # Ubuntu 22.04 LTS (Update based on your region)
+  ami           = "ami-019715e0d74f695be" # Ubuntu 22.04 LTS (Update based on your region)
   instance_type = "t2.micro"
   key_name      = aws_key_pair.deployer.key_name
   vpc_security_group_ids = [aws_security_group.directus_sg.id]
