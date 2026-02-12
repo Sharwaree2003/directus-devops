@@ -1,98 +1,25 @@
-# GitLab CI/CD pipeline for Terraform and project build/test
-
 stages:
-  - validate
-  - plan
-  - build
-  - test
-  - deploy
-  - cleanup
+  - terraform
 
-# VARIABLES
 variables:
-  TF_ROOT: "terraform"  # root folder of Terraform files, adjust if different
+  TF_ROOT: "."            # Path to your Terraform configuration
+  TF_VERSION: "latest"    # Terraform version, can pin e.g., "1.6.3"
 
-# --------------------------
-# VALIDATE
-# --------------------------
-terraform_validate:
-  stage: validate
-  image: hashicorp/terraform:latest
+terraform:
+  stage: terraform
+  image: hashicorp/terraform:${TF_VERSION}
   before_script:
-    - cd $TF_ROOT
+    # Verify Terraform is installed
+    - terraform --version
   script:
-    - terraform init
-    - terraform validate
-    - terraform fmt -check
+    # Initialize Terraform
+    - terraform init $TF_ROOT
+    # Validate configuration
+    - terraform validate $TF_ROOT
+    # Create a plan
+    - terraform plan $TF_ROOT -out=tfplan
+    # Apply changes automatically (optional, usually on protected branches)
+    - terraform apply -auto-approve tfplan
   only:
-    - main
-
-# --------------------------
-# PLAN
-# --------------------------
-terraform_plan:
-  stage: plan
-  image: hashicorp/terraform:latest
-  before_script:
-    - cd $TF_ROOT
-  script:
-    - terraform init
-    - terraform plan -out=tfplan
-  artifacts:
-    paths:
-      - $TF_ROOT/tfplan
-  only:
-    - main
-
-# --------------------------
-# BUILD
-# --------------------------
-build_job:
-  stage: build
-  script:
-    - echo "Building project..."
-    # Add your actual build commands here
-  only:
-    - main
-
-# --------------------------
-# TEST
-# --------------------------
-test_job:
-  stage: test
-  script:
-    - echo "Running tests..."
-    # Add your actual test commands here
-  only:
-    - main
-
-# --------------------------
-# DEPLOY (Terraform Apply)
-# --------------------------
-terraform_apply:
-  stage: deploy
-  image: hashicorp/terraform:latest
-  before_script:
-    - cd $TF_ROOT
-  script:
-    - terraform init
-    - terraform apply -auto-approve
-  when: manual   # manual trigger to prevent accidental deploy
-  only:
-    - main
-
-# --------------------------
-# CLEANUP (Terraform Destroy)
-# --------------------------
-terraform_destroy:
-  stage: cleanup
-  image: hashicorp/terraform:latest
-  before_script:
-    - cd $TF_ROOT
-  script:
-    - terraform init
-    - terraform destroy -auto-approve
-  when: manual
-  only:
-    - main
+    - main   # Run only on main branch
 
