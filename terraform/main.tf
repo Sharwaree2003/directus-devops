@@ -57,7 +57,7 @@ resource "aws_instance" "directus" {
 
 # OUTPUTS (The pipeline needs these!)
 output "public_ip" {
-  value = aws_instance.directus_server.public_ip
+  value = aws_instance.directus.public_ip
 }
 
 output "private_key" {
