@@ -1,7 +1,7 @@
 stages:
   - validate
   - plan
-  - provision
+  - apply
   - deploy
   - test
   - cleanup
@@ -32,9 +32,9 @@ terraform_plan:
       - terraform/tfplan
     expire_in: 1 hour
 
-# ---------------- Terraform Apply ----------------
+# ---------------- Terraform Apply (Manual) ----------------
 terraform_apply:
-  stage: provision
+  stage: apply
   image: hashicorp/terraform:latest
   when: manual
   script:
@@ -57,11 +57,14 @@ deploy_directus:
   needs:
     - terraform_apply
   before_script:
-    - apk add --no-cache openssh-client curl bash
+    - apk add --no-cache openssh-client curl
   script:
-    - export SERVER_IP=$(cat server_ip.txt)
+    - SERVER_IP=$(cat server_ip.txt)
     - chmod 600 ssh_key.pem
-    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "sudo apt update && sudo apt install -y docker.io docker-compose && sudo systemctl enable docker && sudo systemctl start docker"
+    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "sudo apt update"
+    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "sudo apt install -y docker.io docker-compose"
+    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "sudo systemctl enable docker"
+    - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "sudo systemctl start docker"
     - scp -i ssh_key.pem -o StrictHostKeyChecking=no docker-compose.yml $DEPLOY_USER@$SERVER_IP:/home/$DEPLOY_USER/docker-compose.yml
     - ssh -i ssh_key.pem -o StrictHostKeyChecking=no $DEPLOY_USER@$SERVER_IP "cd /home/$DEPLOY_USER && docker compose up -d"
     - echo "Deployment completed"
@@ -77,11 +80,11 @@ health_check:
   needs:
     - deploy_directus
   script:
-    - export SERVER_IP=$(cat server_ip.txt)
+    - SERVER_IP=$(cat server_ip.txt)
     - |
-      for i in {1..10}; do
+      for i in $(seq 1 10); do
         STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://$SERVER_IP:8055)
-        if [ "$STATUS" -eq 200 ]; then
+        if [ "$STATUS" = "200" ]; then
           echo "Directus is healthy!"
           exit 0
         fi
@@ -98,7 +101,7 @@ generate_report:
   needs:
     - health_check
   script:
-    - export SERVER_IP=$(cat server_ip.txt)
+    - SERVER_IP=$(cat server_ip.txt)
     - echo "Deployment Report" > deployment_report.md
     - echo "Server IP: $SERVER_IP" >> deployment_report.md
     - echo "Directus URL: http://$SERVER_IP:8055" >> deployment_report.md
@@ -108,7 +111,7 @@ generate_report:
       - deployment_report.md
     expire_in: 1 hour
 
-# ---------------- Terraform Destroy ----------------
+# ---------------- Terraform Destroy (Manual) ----------------
 terraform_destroy:
   stage: cleanup
   image: hashicorp/terraform:latest
