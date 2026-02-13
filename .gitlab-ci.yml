@@ -58,7 +58,7 @@ deploy_directus:
         echo 'DIRECTUS_SECRET=${DIRECTUS_SECRET}' >> .env &&
         echo 'ADMIN_EMAIL=${ADMIN_EMAIL}' >> .env &&
         echo 'ADMIN_PASSWORD=${ADMIN_PASSWORD}' >> .env &&
-        sudo docker-compose up -d"
+        sudo docker compose up -d"
 
 
 health_check:
