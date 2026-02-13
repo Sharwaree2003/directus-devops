@@ -41,14 +41,16 @@ terraform_apply:
 deploy_directus:
   stage: deploy
   image: alpine:latest
-  dependencies:
-    - terraform_apply  # This tells GitLab to go grab the files from that specific job
+  needs:
+    - jobs: terraform_apply
+      artifacts: true
   before_script:
     - apk add --no-cache openssh-client
   script:
     - ls -la  # THIS WILL PROVE THE FILES ARE THERE (Check this in your next log!)
-    - chmod 400 private_key.pem
+    - chmod 600 ssh_key.pem
     - export SERVER_IP=$(cat server_ip.txt)
+    - echo "Server IP is $SERVER_IP"
     - ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "mkdir -p ~/directus"
     - scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:~/directus/
     -  ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
