@@ -20,16 +20,16 @@ terraform_validate:
 
 terraform_apply:
   stage: provision
-  image:
-    name: hashicorp/terraform:latest
-    entrypoint: [""]
+  #image:
+   # name: hashicorp/terraform:latest
+   # entrypoint: [""]
   script:
     - cd terraform
     - terraform init
     - terraform apply -auto-approve
 # We save these to the ROOT folder (../) so the next job finds them easily    
-    - terraform output -raw public_ip > /root/directus-devops/server_ip.txt
-    - terraform output -raw private_key > /root/directus-devops/private_key.pem
+    - terraform output -raw public_ip > ../server_ip.txt
+    - terraform output -raw private_key > ../private_key.pem
 # Use ../ to put the files in the main project folder    
     - ls -al
   artifacts:
@@ -41,30 +41,30 @@ terraform_apply:
 deploy_directus:
   stage: deploy
   image: alpine:latest
-  needs:
-    - jobs: terraform_apply
-      artifacts: true
+  needs: ["terraform_apply"]
   before_script:
     - apk add --no-cache openssh-client
   script:
     - ls -la  # THIS WILL PROVE THE FILES ARE THERE (Check this in your next log!)
-    - chmod 600 ssh_key.pem
+    - chmod 400 ssh_key.pem
     - export SERVER_IP=$(cat server_ip.txt)
     - echo "Server IP is $SERVER_IP"
-    - ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "mkdir -p ~/directus"
-    - scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:~/directus/
-    -  ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
+    - |
+      ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "mkdir -p ~/directus"
+      scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:~/directus/
+      ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
         cd ~/directus &&
         echo 'DB_PASSWORD=${DB_PASSWORD}' > .env &&
         echo 'DIRECTUS_SECRET=${DIRECTUS_SECRET}' >> .env &&
         echo 'ADMIN_EMAIL=${ADMIN_EMAIL}' >> .env &&
         echo 'ADMIN_PASSWORD=${ADMIN_PASSWORD}' >> .env &&
         sudo docker-compose up -d"
-  
+
 
 health_check:
   stage: test
   image: curlimages/curl:latest
+  needs: ["terraform_apply"]
   script:
     - export SERVER_IP=$(cat server_ip.txt)
     - sleep 30 # Give Docker time to start
