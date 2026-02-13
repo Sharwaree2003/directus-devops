@@ -20,9 +20,6 @@ terraform_validate:
 
 terraform_apply:
   stage: provision
-  #image:
-   # name: hashicorp/terraform:latest
-   # entrypoint: [""]
   script:
     - cd terraform
     - terraform init
@@ -53,13 +50,12 @@ deploy_directus:
 # This loop waits until Docker is actually installed on the AWS instance
       ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
         echo 'Waiting for Docker installation to finish...'
-        while ! command -v docker &> /dev/null; do
-          sleep 160
-          echo 'Still waiting...'
+        while ! command -v docker &> /dev/null; do sleep 60;
         done
         echo 'Docker is ready!'
         mkdir -p ~/directus"
-      scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:~/directus/
+    - scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:~/directus/
+    - |  
       ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
         cd ~/directus &&
         echo 'DB_PASSWORD=${DB_PASSWORD}' > .env &&
