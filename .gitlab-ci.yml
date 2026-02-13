@@ -5,7 +5,6 @@ stages:
   - test
   - cleanup
 
-# Fix for the "Terraform has no command named sh" error
 default:
   image:
     name: hashicorp/terraform:latest
@@ -24,12 +23,8 @@ terraform_apply:
     - cd terraform
     - terraform init
     - terraform apply -auto-approve
-# We save these to the ROOT folder (../) so the next job finds them easily    
     - terraform output -raw public_ip > ../server_ip.txt
     - terraform output -raw private_key > ../private_key.pem
-# Use ../ to put the files in the main project folder    
-    - ls -al
-  artifacts:
     paths:
       - server_ip.txt
       - private_key.pem
@@ -45,23 +40,19 @@ deploy_directus:
     - ls -la  # THIS WILL PROVE THE FILES ARE THERE (Check this in your next log!)
     - chmod 400 private_key.pem
     - export SERVER_IP=$(cat server_ip.txt)
-    - echo "Server IP is $SERVER_IP"
     - |
-# This loop waits until Docker is actually installed on the AWS instance
       ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
         echo 'Waiting for Docker installation to finish...'
-        while ! command -v docker &> /dev/null; do sleep 60;
-        done
-        echo 'Docker is ready!'
+        while ! command -v docker &> /dev/null; do sleep 5; done
         mkdir -p ~/directus"
     - scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:~/directus/
     - |  
       ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
-        cd ~/directus &&
-        echo 'DB_PASSWORD=${DB_PASSWORD}' > .env &&
-        echo 'DIRECTUS_SECRET=${DIRECTUS_SECRET}' >> .env &&
-        echo 'ADMIN_EMAIL=${ADMIN_EMAIL}' >> .env &&
-        echo 'ADMIN_PASSWORD=${ADMIN_PASSWORD}' >> .env &&
+        cd ~/directus
+        echo 'DB_PASSWORD=${DB_PASSWORD}' > .env
+        echo 'DIRECTUS_SECRET=${DIRECTUS_SECRET}' >> .env
+        echo 'ADMIN_EMAIL=${ADMIN_EMAIL}' >> .env
+        echo 'ADMIN_PASSWORD=${ADMIN_PASSWORD}' >> .env
         sudo docker compose up -d"
 
 
@@ -71,8 +62,8 @@ health_check:
   needs: ["terraform_apply"]
   script:
     - export SERVER_IP=$(cat server_ip.txt)
-    - sleep 30 # Give Docker time to start
-    - curl -f http://$SERVER_IP:8055
+    - sleep 60 # Give Docker time to start
+    - curl -f http://$SERVER_IP:8055/server/ping
 
 terraform_destroy:
   stage: cleanup
