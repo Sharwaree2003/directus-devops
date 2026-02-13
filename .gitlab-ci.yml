@@ -28,8 +28,8 @@ terraform_apply:
     - terraform init
     - terraform apply -auto-approve
 # We save these to the ROOT folder (../) so the next job finds them easily    
-    - terraform output -raw public_ip > ../server_ip.txt
-    - terraform output -raw private_key > ../private_key.pem
+    - terraform output -raw public_ip > /root/directus-devops/server_ip.txt
+    - terraform output -raw private_key > /root/directus-devops/private_key.pem
 # Use ../ to put the files in the main project folder    
     - ls -al
   artifacts:
