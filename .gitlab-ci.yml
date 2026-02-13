@@ -50,7 +50,15 @@ deploy_directus:
     - export SERVER_IP=$(cat server_ip.txt)
     - echo "Server IP is $SERVER_IP"
     - |
-      ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "mkdir -p ~/directus"
+# This loop waits until Docker is actually installed on the AWS instance
+      ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
+        echo 'Waiting for Docker installation to finish...'
+        while ! command -v docker &> /dev/null; do
+          sleep 160
+          echo 'Still waiting...'
+        done
+        echo 'Docker is ready!'
+        mkdir -p ~/directus"
       scp -o StrictHostKeyChecking=no -i private_key.pem docker-compose.yml ubuntu@$SERVER_IP:~/directus/
       ssh -o StrictHostKeyChecking=no -i private_key.pem ubuntu@$SERVER_IP "
         cd ~/directus &&

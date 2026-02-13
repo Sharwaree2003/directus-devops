@@ -47,7 +47,7 @@ resource "aws_instance" "directus" {
   user_data = <<-EOF
               #!/bin/bash
               apt-get update
-              apt-get install -y docker.io docker-compose
+              apt-get install -y docker.io docker-compose-v2
               systemctl start docker
               usermm -aG docker ubuntu
               EOF
