@@ -23,4 +23,3 @@ output "ssh_command" {
   description = "SSH command to connect to the server"
   value       = "ssh -i ssh_key.pem ubuntu@${aws_instance.directus.public_ip}"
 }
-
